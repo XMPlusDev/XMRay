@@ -322,7 +322,7 @@ func (ld *LimitingDispatcher) resolveSession(ctx context.Context, link *transpor
 		return nil, errors.New("closing connection for: ", info.email)
 	}
 
-	bucket, isSpeedLimited, reject := ld.limiter.GetLimiter(info.tag, info.email, info.ip)
+	bucket, isSpeedLimited, reject, release := ld.limiter.GetLimiter(info.tag, info.email, info.ip)
 
 	if reject {
 		parts := strings.Split(info.email, "|")
@@ -331,6 +331,10 @@ func (ld *LimitingDispatcher) resolveSession(ctx context.Context, link *transpor
 		common.Close(link.Writer)
 		common.Interrupt(link.Reader)
 		return nil, errors.New("subscription limit exceeded for: ", info.email)
+	}
+
+	if release != nil {
+		context.AfterFunc(ctx, release)
 	}
 
 	if sessionInbound.Conn != nil {

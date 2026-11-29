@@ -14,6 +14,13 @@ import (
 
 const testTag = "node_a"
 
+// checkLimit opens a connection that stays open and reports whether it was
+// rejected.
+func checkLimit(info *InboundInfo, email string, uid int, ip string, ipLimit int, tag string) bool {
+	_, rejected := admit(info, email, uid, ip, ipLimit, tag)
+	return rejected
+}
+
 // newTestLimiter returns an InboundInfo wired to an in-process Redis.
 func newTestLimiter(t *testing.T, tag string) (*InboundInfo, *miniredis.Miniredis) {
 	t.Helper()
@@ -30,7 +37,7 @@ func newTestLimiter(t *testing.T, tag string) (*InboundInfo, *miniredis.Miniredi
 	}
 	info.GlobalIPLimit.config = &RedisConfig{Enable: true, Timeout: 5}
 	info.GlobalIPLimit.client = client
-	info.GlobalIPLimit.expiry = 60 * time.Second
+	info.GlobalIPLimit.live = newPresence(client, 5*time.Second)
 	return info, mr
 }
 
@@ -234,9 +241,8 @@ func TestIPLimitConcurrentRespectsLimit(t *testing.T) {
 	}
 }
 
-// GetOnlineIPs reports this node's addresses and clears only those, leaving
-// another node's entries for that node to report.
-func TestGetOnlineIPsClearsOnlyOwnTag(t *testing.T) {
+// GetOnlineIPs reports this node's addresses only, and leaves Redis alone.
+func TestGetOnlineIPsReportsOwnTagAndKeepsEntries(t *testing.T) {
 	info, mr := newTestLimiter(t, testTag)
 	const email = testTag + "_user@x"
 	info.SubscriptionInfo.Store(email, SubscriptionInfo{Id: 7})
@@ -264,9 +270,8 @@ func TestGetOnlineIPsClearsOnlyOwnTag(t *testing.T) {
 		}
 	}
 
-	remaining := hkeys(t, mr, ipKey("user@x"))
-	if len(remaining) != 1 || remaining[0] != ipField("192.0.2.3", "node_b") {
-		t.Errorf("remaining fields = %v, want only the other node's entry", remaining)
+	if n := len(hkeys(t, mr, ipKey("user@x"))); n != 3 {
+		t.Errorf("%d fields after reporting, want all 3 kept", n)
 	}
 }
 
@@ -297,13 +302,13 @@ func TestGetOnlineIPsAcrossManySubscriptions(t *testing.T) {
 		t.Errorf("reported %d addresses, want all %d — the sweep dropped some", len(*online), subscriptions)
 	}
 
-	// A second sweep must find nothing: everything reported was cleared.
+	// Still connected, so a second report lists them all again.
 	online, err = l.GetOnlineIPs(testTag)
 	if err != nil {
 		t.Fatalf("second GetOnlineIPs: %v", err)
 	}
-	if len(*online) != 0 {
-		t.Errorf("second sweep reported %d addresses, want 0", len(*online))
+	if len(*online) != subscriptions {
+		t.Errorf("second report listed %d addresses, want %d", len(*online), subscriptions)
 	}
 }
 
