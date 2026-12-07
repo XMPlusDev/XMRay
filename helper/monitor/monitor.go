@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
@@ -16,7 +15,6 @@ import (
 var startTime = time.Now()
 
 func init() {
-	cpu.Percent(500*time.Millisecond, false)
 	collectNetSpeed()
 }
 
@@ -108,15 +106,7 @@ func Collect() Status {
 
 	s.Uptime = uint64(time.Since(startTime).Seconds())
 
-	if pct, err := cpu.Percent(0, false); err == nil && len(pct) > 0 {
-		s.CPU = pct[0]
-	} else if err != nil {
-		log.Printf("[monitor] failed to get CPU usage: %v", err)
-	}
-
-	if perCore, err := cpu.Percent(0, true); err == nil {
-		s.CPUPerCore = perCore
-	}
+	s.CPU, s.CPUPerCore = cpuUsage()
 
 	if avg, err := load.Avg(); err == nil {
 		s.Load1 = avg.Load1
