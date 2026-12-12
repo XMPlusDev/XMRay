@@ -15,6 +15,9 @@ import (
 )
 
 type Client struct {
+	// what came with the last rules answer
+	customMu sync.Mutex
+	custom   CustomRouting
 	client           *resty.Client
 	APIHost          string
 	NodeID           int

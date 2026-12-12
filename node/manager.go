@@ -1,6 +1,7 @@
 package node
 
 import (
+	"log"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -39,6 +40,9 @@ type Manager struct {
 	router     *router.Router
 	dispatcher *dispatcher.LimitingDispatcher
 	client     api.API
+	customMu  sync.Mutex
+	customGen int
+	custom    map[string]*customSet // by node tag
 	blockMu   sync.Mutex
 	blockTags map[string][]string
 	routeMu    sync.Mutex             
@@ -56,6 +60,7 @@ func NewManager(server *core.Instance, d *dispatcher.LimitingDispatcher, client 
 		dispatcher: d,
 		client:     client,
 		blockTags: make(map[string][]string),
+		custom:    make(map[string]*customSet),
 		relayRules: make(map[string][]relayRule),
 		relays: make(map[string]*relayRuleSet),
 	}
@@ -104,6 +109,11 @@ func (m *Manager) AddTag(nodeInfo *api.NodeInfo, rules []api.BlockingRule, tag s
 
 	if err := m.AddBlackHoleRuleTag(rules, tag); err != nil {
 		return fmt.Errorf("failed to add blackhole rule: %w", err)
+	}
+
+	// after the blocking rules, which win over them
+	if err := m.ApplyCustomRouting(tag, m.client.CustomRouting()); err != nil {
+		return fmt.Errorf("failed to add custom routing: %w", err)
 	}
 
 	return nil
@@ -193,6 +203,10 @@ func (m *Manager) AddBlackHoleRuleTag(rules []api.BlockingRule, tag string) erro
 }
 
 func (m *Manager) RemoveBlockingRules(tag string) error {
+	if err := m.RemoveCustomRouting(tag); err != nil {
+		log.Printf("%s remove custom routing: %v", tag, err)
+	}
+
 	m.blockMu.Lock()
 	tags := m.blockTags[tag]
 	delete(m.blockTags, tag)

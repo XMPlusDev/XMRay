@@ -831,6 +831,8 @@ func (c *Client) GetBlockRules() ([]BlockingRule, error) {
 		return nil, err
 	}
 
+	c.setCustomRouting(parseCustomRouting(response))
+
 	list, ok := response.CheckGet("blockingRule")
 	if !ok {
 		return []BlockingRule{}, nil

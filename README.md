@@ -1009,6 +1009,45 @@ Socket-level options applied to the underlying TCP/UDP socket. All fields are op
 </details>
 
 
+## Custom Outbound and Routing Rules
+
+Outbounds and routing rules can be managed on the panel and are added to the running core. No restart is needed.
+
+### How to use it
+
+1. In **Servers > Custom Outbounds**, add an outbound: core (**XMRay**), tag, remark and the outbound JSON.
+2. Edit a server and pick it under **Custom outbounds**.
+3. In **Servers > Routing Rules**, create a rule with that tag as its `outboundTag`, and select the rule on the server.
+
+Outbound:
+
+```json
+{
+  "protocol": "socks",
+  "settings": { "servers": [{ "address": "127.0.0.1", "port": 40000 }] }
+}
+```
+
+The tag is taken from the **Tag** field. A rule that uses it, as the node receives it:
+
+```json
+{ "type": "field", "domain": ["geosite:netflix"], "outboundTag": "warp" }
+```
+
+### What the node does
+
+- **Nothing selected:** no custom outbounds or routes are added.
+- **Relay:** a server cannot have both a relay and custom outbounds. The panel disables one when the other is chosen.
+- **Order:** blocking rules win over custom ones. Rules only apply to that server's inbound.
+- **`direct`:** the node uses its own outbound, keeping its send-through IP.
+- **Bad entry:** it is skipped and logged, and the rest still apply.
+- **Changes:** they are picked up at the next rules poll, with no restart.
+- **Deleting an outbound:** the panel also deletes its routing rules, removes it from servers.
+- **`rules_updated`:** the panel sends this when a routing rule or custom outbound is added, changed or deleted, and
+  the node reads the rules again at once (with Reverb enabled).
+
+**Chaining outbounds:** use `streamSettings.sockopt.dialerProxy` with the other outbound's tag (Xray has removed `proxySettings`). Create the outbound being dialled through first.
+
 # XMRay Commands Reference
 
 ## Basic Operations
