@@ -123,11 +123,12 @@ func New(server *core.Instance, redisConfig *RedisConfig) *Limiter {
 	if redisConfig != nil && redisConfig.Enable {
 		timeout := redisConfig.timeout()
 		l.redisClient = redis.NewClient(&redis.Options{
-			Network:  redisConfig.Network,
-			Addr:     redisConfig.Addr,
-			Username: redisConfig.Username,
-			Password: redisConfig.Password,
-			DB:       redisConfig.DB,
+			Network:   redisConfig.Network,
+			Addr:      redisConfig.Addr,
+			Username:  redisConfig.Username,
+			Password:  redisConfig.Password,
+			DB:        redisConfig.DB,
+			TLSConfig: redisConfig.tlsConfig(),
 			// The pool was fixed at 10 regardless of how many connections this
 			// node accepts, so commands queued for a slot and that wait counted
 			// against their deadline.
