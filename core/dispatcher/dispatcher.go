@@ -25,6 +25,7 @@ import (
 	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport"
+	"github.com/xtls/xray-core/transport/pipe"
 	"golang.org/x/time/rate"
 
 	"github.com/xmplusdev/xmray/api"
@@ -355,7 +356,7 @@ func (ld *LimitingDispatcher) resolveSession(ctx context.Context, link *transpor
 	}, nil
 }
 
-func (ld *LimitingDispatcher) getLink(ctx context.Context, link *transport.Link) error {
+func (ld *LimitingDispatcher) getLink(ctx context.Context, dest net.Destination, link *transport.Link) error {
 	sc, err := ld.resolveSession(ctx, link)
 	if err != nil || sc == nil {
 		return err
@@ -363,7 +364,10 @@ func (ld *LimitingDispatcher) getLink(ctx context.Context, link *transport.Link)
 
 	if sc.hasBucket {
 		link.Writer = ld.limiter.RateWriter(ctx, link.Writer, sc.bucket)
-		if tr, ok := link.Reader.(buf.TimeoutReader); ok {
+		if pr, ok := link.Reader.(*pipe.Reader); ok && dest.Network == net.Network_UDP {
+			// may be an XUDP session, which needs a pipe reader
+			link.Reader = ld.limiter.RatePipe(ctx, pr, sc.bucket)
+		} else if tr, ok := link.Reader.(buf.TimeoutReader); ok {
 			link.Reader = ld.limiter.RateTimeoutReader(ctx, tr, sc.bucket)
 		} else {
 			link.Reader = ld.limiter.RateReader(ctx, link.Reader, sc.bucket)
@@ -394,7 +398,7 @@ func (ld *LimitingDispatcher) Dispatch(ctx context.Context, dest net.Destination
 	if err != nil {
 		return nil, err
 	}
-	if err := ld.getLink(ctx, link); err != nil {
+	if err := ld.getLink(ctx, dest, link); err != nil {
 		return nil, err
 	}
 	return link, nil

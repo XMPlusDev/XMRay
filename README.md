@@ -27,13 +27,13 @@ CertConfig:                                       # Cert config for when cert mo
 RedisConfig:
   Enable: true                                    # Enable the global ip limit
   Network: tcp                                    # Redis protocol, tcp or unix
-  Addr: 127.0.0.1:6379                            # Redis server address, or unix socket path (use your panel api address and redis port)
+  Addr: panel-ip-here:6379                        # Redis server address, or unix socket path (use your panel api address and redis port)
   Username:                                       # Redis username leave empty
-  Password:                                       # Redis password
+  Password: xxxxxx                                # Redis password
   DB: 0                                           # Redis DB
   Timeout: 10                                     # Timeout for redis request
-  TLS: false                                      # true to use the panel's Redis TLS port (set Addr to it, e.g. api.xyz.com:6380)
-  TLSServerName:                                  # certificate name, only when Addr is an IP address
+  TLS: false                                      # true to use the panel's Redis TLS port (set Addr to it, e.g. panel-ip-here:6380)
+  TLSServerName:                                  # certificate name, only when Addr is an IP address (eg. api.xyz.com)
 ReverbConfig:
   - Enable: true                                  # Enable websocket to trigger real-time subscription and node updates from panel
     Host: "api.xyz.com:443"                       # Reverb REVERB_HOST:REVERB_PORT  in .env for api /home/XMPlusPanel/.env 

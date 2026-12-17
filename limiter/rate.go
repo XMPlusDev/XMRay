@@ -6,6 +6,7 @@ import (
 
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
+	"github.com/xtls/xray-core/transport/pipe"
 	"golang.org/x/time/rate"
 )
 
@@ -38,6 +39,22 @@ func (l *Limiter) RateReader(ctx context.Context, reader buf.Reader, limiter *ra
 
 func (l *Limiter) RateTimeoutReader(ctx context.Context, reader buf.TimeoutReader, limiter *rate.Limiter) buf.TimeoutReader {
 	return &TimeoutReader{Reader: reader, Limiter: limiter, ctx: ctx}
+}
+
+// RatePipe limits a reader and still hands out a real *pipe.Reader. Xray's UDP-over-mux (XUDP)
+// asserts that type when it closes a session, so a wrapper there panics the whole node.
+func (l *Limiter) RatePipe(ctx context.Context, reader buf.TimeoutReader, limiter *rate.Limiter) *pipe.Reader {
+	// an XUDP session outlives the connection that opened it: it ends when its source does
+	limited := l.RateTimeoutReader(context.WithoutCancel(ctx), reader, limiter)
+	out, in := pipe.New(pipe.WithSizeLimit(64 * 1024))
+	go func() {
+		// Copy returns at the end of the source, or once "out" has been interrupted
+		if err := buf.Copy(limited, in); err != nil {
+			common.Interrupt(reader)
+		}
+		_ = in.Close()
+	}()
+	return out
 }
 
 // ---- Writer ----
