@@ -9,16 +9,16 @@ import (
 	"github.com/xmplusdev/xmray/core/dispatcher"
 	"github.com/xmplusdev/xmray/limiter"
 
+	"github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/proxy"
 )
 
 type Manager struct {
 	server     *core.Instance
 	client     api.API
-	ibm        inbound.Manager
+	ibm        *inbound.Manager
 	dispatcher *dispatcher.LimitingDispatcher
 }
 
@@ -26,7 +26,7 @@ func NewManager(server *core.Instance, client api.API, d *dispatcher.LimitingDis
 	return &Manager{
 		server:     server,
 		client:     client,
-		ibm:        server.GetFeature(inbound.ManagerType()).(inbound.Manager),
+		ibm:        server.Inbound,
 		dispatcher: d,
 	}
 }
@@ -231,11 +231,7 @@ func (m *Manager) addInboundSubscriptions(subscriptions []*protocol.User, tag st
 	if err != nil {
 		return fmt.Errorf("no such inbound tag: %s", err)
 	}
-	inboundInstance, ok := handler.(proxy.GetInbound)
-	if !ok {
-		return fmt.Errorf("handler %s has not implemented proxy.GetInbound", tag)
-	}
-	userManager, ok := inboundInstance.GetInbound().(proxy.UserManager)
+	userManager, ok := handler.Proxy.(proxy.UserManager)
 	if !ok {
 		return fmt.Errorf("handler %s has not implemented proxy.UserManager", tag)
 	}
@@ -256,11 +252,7 @@ func (m *Manager) removeInboundSubscriptions(emails []string, tag string) error 
 	if err != nil {
 		return fmt.Errorf("no such inbound tag: %s", err)
 	}
-	inboundInstance, ok := handler.(proxy.GetInbound)
-	if !ok {
-		return fmt.Errorf("handler %s is not implement proxy.GetInbound", tag)
-	}
-	userManager, ok := inboundInstance.GetInbound().(proxy.UserManager)
+	userManager, ok := handler.Proxy.(proxy.UserManager)
 	if !ok {
 		return fmt.Errorf("handler %s is not implement proxy.UserManager", tag)
 	}

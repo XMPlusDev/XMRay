@@ -65,6 +65,7 @@ func buildCustomRouting(nodeTag string, custom api.CustomRouting, gen int) (outb
 	built := map[string]bool{nodeTag: true, nodeTag + "_blackhole": true}
 	for _, m := range parsed {
 		name := m["tag"].(string)
+		ModernizeOutbound(m)
 		if stream, ok := m["streamSettings"].(map[string]any); ok {
 			rename(stream["sockopt"], "dialerProxy")
 		}

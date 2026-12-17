@@ -7,8 +7,8 @@ import (
 	"sync"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/stats"
 	"golang.org/x/time/rate"
 
 	"github.com/xmplusdev/xmray/api"
@@ -107,7 +107,7 @@ type InboundInfo struct {
 type Limiter struct {
 	server      *core.Instance
 	InboundInfo *sync.Map
-	stm         stats.Manager
+	stm         *stats.Instance
 	redisConfig *RedisConfig
 	redisClient *redis.Client
 	live        *presence // nil without Redis
@@ -117,7 +117,7 @@ func New(server *core.Instance, redisConfig *RedisConfig) *Limiter {
 	l := &Limiter{
 		server:      server,
 		InboundInfo: new(sync.Map),
-		stm:         server.GetFeature(stats.ManagerType()).(stats.Manager),
+		stm:         server.Stats,
 		redisConfig: redisConfig,
 	}
 	if redisConfig != nil && redisConfig.Enable {

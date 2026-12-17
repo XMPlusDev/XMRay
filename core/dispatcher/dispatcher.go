@@ -3,7 +3,6 @@ package dispatcher
 import (
 	"context"
 	"log"
-	"fmt"
 	logger "log"
 	netModule "net"
 	"net/netip"
@@ -12,6 +11,9 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/xtls/xray-core/app/proxyman/inbound"
+	"github.com/xtls/xray-core/app/routing"
+	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
@@ -19,13 +21,6 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features"
-	"github.com/xtls/xray-core/features/inbound"
-	"github.com/xtls/xray-core/features/routing"
-	"github.com/xtls/xray-core/features/stats"
-	"github.com/xtls/xray-core/proxy"
-	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/pipe"
 	"golang.org/x/time/rate"
 
 	"github.com/xmplusdev/xmray/api"
@@ -58,16 +53,7 @@ func (ld *LimitingDispatcher) masqueOuterSource(ctx context.Context, in *session
 	if err != nil {
 		return
 	}
-	hv := reflect.ValueOf(h)
-	if hv.Kind() != reflect.Ptr || hv.IsNil() {
-		return
-	}
-	pf := hv.Elem().FieldByName("proxy") // AlwaysOnInboundHandler.proxy
-	if !pf.IsValid() {
-		masqueWarnOnce("inbound handler has no 'proxy' field")
-		return
-	}
-	srv := reflect.NewAt(pf.Type(), unsafe.Pointer(pf.UnsafeAddr())).Elem().Elem()
+	srv := reflect.ValueOf(h.Proxy)
 	if srv.Kind() != reflect.Ptr || srv.Type().String() != "*masque.Server" {
 		return
 	}
@@ -128,73 +114,35 @@ type sessionInfo struct {
 }
 
 func RegisterOn(server *core.Instance, lim *limiter.Limiter) (*LimitingDispatcher, error) {
-	raw := server.GetFeature(routing.DispatcherType())
-	if raw == nil {
-		return nil, errors.New("no dispatcher feature found in instance")
+	if server.Dispatcher == nil {
+		return nil, errors.New("no dispatcher in instance")
 	}
-	inner, ok := raw.(routing.Dispatcher)
-	if !ok {
-		return nil, errors.New("dispatcher feature does not implement routing.Dispatcher")
-	}
-
-	ibm, _ := server.GetFeature(inbound.ManagerType()).(inbound.Manager)
-	stm, _ := server.GetFeature(stats.ManagerType()).(stats.Manager)
 
 	ld := &LimitingDispatcher{
-		inner:   inner,
+		inner:   server.Dispatcher,
 		limiter: lim,
-		ibm:     ibm,
-		stm:     stm,
+		ibm:     server.Inbound,
+		stm:     server.Stats,
 	}
 
-	if err := replaceFeature(server, routing.DispatcherType(), ld); err != nil {
-		return nil, err
-	}
+	// Inbounds are given the instance's dispatcher as they are added, so this must run before any is.
+	server.Dispatcher = ld
 
 	return ld, nil
-}
-
-func replaceFeature(server *core.Instance, targetType interface{}, ld *LimitingDispatcher) error {
-	rv := reflect.ValueOf(server).Elem()
-	featField := rv.FieldByName("features")
-	if !featField.IsValid() {
-		return fmt.Errorf("core.Instance has no 'features' field")
-	}
-	writable := reflect.NewAt(featField.Type(), unsafe.Pointer(featField.UnsafeAddr())).Elem()
-	slice := writable.Interface().([]features.Feature)
-	for i, f := range slice {
-		if f.Type() == targetType {
-			slice[i] = ld
-			writable.Set(reflect.ValueOf(slice))
-			return nil
-		}
-	}
-	return fmt.Errorf("no feature with type %v found", targetType)
 }
 
 type LimitingDispatcher struct {
 	inner   routing.Dispatcher
 	limiter *limiter.Limiter
-	ibm     inbound.Manager
-	stm     stats.Manager
+	ibm     *inbound.Manager
+	stm     *stats.Instance
 
 	connsMu sync.Mutex
 	conns   map[string]map[netModule.Conn]struct{}
 	
 	linksMu sync.Mutex
-	links map[string]map[*transport.Link]struct{}
+	links map[string]map[*buf.Link]struct{}
 }
-
-func (ld *LimitingDispatcher) Type() interface{} { return routing.DispatcherType() }
-
-func (ld *LimitingDispatcher) Start() error {
-	if s, ok := ld.inner.(common.Runnable); ok {
-		return s.Start()
-	}
-	return nil
-}
-
-func (ld *LimitingDispatcher) Close() error { return common.Close(ld.inner) }
 
 func (ld *LimitingDispatcher) isUserValidInInbound(ctx context.Context, user *protocol.MemoryUser, inboundTag string) bool {
 	if user == nil || len(user.Email) == 0 {
@@ -203,15 +151,10 @@ func (ld *LimitingDispatcher) isUserValidInInbound(ctx context.Context, user *pr
 	if ld.ibm == nil {
 		return true
 	}
-	handler, err := ld.ibm.GetHandler(ctx, inboundTag)
-	if err != nil {
-		return false
-	}
-	userManager, ok := handler.(proxy.UserManager)
-	if !ok {
-		return true
-	}
-	return userManager.GetUser(ctx, user.Email) != nil
+	// A removed user's connections are closed by DeleteSubscriptionBuckets; here only the inbound
+	// has to exist still. (The handler never offered user lookup, so none was done before either.)
+	_, err := ld.ibm.GetHandler(ctx, inboundTag)
+	return err == nil
 }
 
 func resolveUserLimits(sessionInbound *session.Inbound) *sessionInfo {
@@ -235,7 +178,7 @@ type sessionContext struct {
 	user      *protocol.MemoryUser
 	bucket    *rate.Limiter
 	hasBucket bool
-	link      *transport.Link
+	link      *buf.Link
 }
 
 func (ld *LimitingDispatcher) trackConn(key string, conn netModule.Conn) func() {
@@ -265,16 +208,16 @@ func (ld *LimitingDispatcher) trackConn(key string, conn netModule.Conn) func() 
 	}
 }
 
-func (ld *LimitingDispatcher) trackLink(key string, link *transport.Link) func() {
+func (ld *LimitingDispatcher) trackLink(key string, link *buf.Link) func() {
 	if link == nil || key == "" {
 		return func() {}
 	}
 	ld.linksMu.Lock()
 	if ld.links == nil {
-		ld.links = make(map[string]map[*transport.Link]struct{})
+		ld.links = make(map[string]map[*buf.Link]struct{})
 	}
 	if ld.links[key] == nil {
-		ld.links[key] = make(map[*transport.Link]struct{})
+		ld.links[key] = make(map[*buf.Link]struct{})
 	}
 	ld.links[key][link] = struct{}{}
 	ld.linksMu.Unlock()
@@ -291,7 +234,7 @@ func (ld *LimitingDispatcher) trackLink(key string, link *transport.Link) func()
 	}
 }
 
-func (ld *LimitingDispatcher) resolveSession(ctx context.Context, link *transport.Link) (*sessionContext, error) {
+func (ld *LimitingDispatcher) resolveSession(ctx context.Context, link *buf.Link) (*sessionContext, error) {
 	sessionInbound := session.InboundFromContext(ctx)
 	if sessionInbound == nil {
 		return nil, nil
@@ -356,7 +299,7 @@ func (ld *LimitingDispatcher) resolveSession(ctx context.Context, link *transpor
 	}, nil
 }
 
-func (ld *LimitingDispatcher) getLink(ctx context.Context, dest net.Destination, link *transport.Link) error {
+func (ld *LimitingDispatcher) getLink(ctx context.Context, link *buf.Link) error {
 	sc, err := ld.resolveSession(ctx, link)
 	if err != nil || sc == nil {
 		return err
@@ -364,10 +307,7 @@ func (ld *LimitingDispatcher) getLink(ctx context.Context, dest net.Destination,
 
 	if sc.hasBucket {
 		link.Writer = ld.limiter.RateWriter(ctx, link.Writer, sc.bucket)
-		if pr, ok := link.Reader.(*pipe.Reader); ok && dest.Network == net.Network_UDP {
-			// may be an XUDP session, which needs a pipe reader
-			link.Reader = ld.limiter.RatePipe(ctx, pr, sc.bucket)
-		} else if tr, ok := link.Reader.(buf.TimeoutReader); ok {
+		if tr, ok := link.Reader.(buf.TimeoutReader); ok {
 			link.Reader = ld.limiter.RateTimeoutReader(ctx, tr, sc.bucket)
 		} else {
 			link.Reader = ld.limiter.RateReader(ctx, link.Reader, sc.bucket)
@@ -376,7 +316,7 @@ func (ld *LimitingDispatcher) getLink(ctx context.Context, dest net.Destination,
 	return nil
 }
 
-func (ld *LimitingDispatcher) wrapLink(ctx context.Context, link *transport.Link) (*transport.Link, error) {
+func (ld *LimitingDispatcher) wrapLink(ctx context.Context, link *buf.Link) (*buf.Link, error) {
 	twr := &buf.TimeoutWrapperReader{Reader: link.Reader}
 	link.Reader = twr
 
@@ -393,18 +333,18 @@ func (ld *LimitingDispatcher) wrapLink(ctx context.Context, link *transport.Link
 	return link, nil
 }
 
-func (ld *LimitingDispatcher) Dispatch(ctx context.Context, dest net.Destination) (*transport.Link, error) {
+func (ld *LimitingDispatcher) Dispatch(ctx context.Context, dest net.Destination) (*buf.Link, error) {
 	link, err := ld.inner.Dispatch(ctx, dest)
 	if err != nil {
 		return nil, err
 	}
-	if err := ld.getLink(ctx, dest, link); err != nil {
+	if err := ld.getLink(ctx, link); err != nil {
 		return nil, err
 	}
 	return link, nil
 }
 
-func (ld *LimitingDispatcher) DispatchLink(ctx context.Context, dest net.Destination, link *transport.Link) error {
+func (ld *LimitingDispatcher) DispatchLink(ctx context.Context, dest net.Destination, link *buf.Link) error {
 	wrapped, err := ld.wrapLink(ctx, link)
 	if err != nil {
 		return err
@@ -444,7 +384,7 @@ func (ld *LimitingDispatcher) DeleteSubscriptionBuckets(tag string, emails []str
 	ld.connsMu.Unlock()
 
 	ld.linksMu.Lock()
-	var links []*transport.Link
+	var links []*buf.Link
 	for _, key := range emails {
 		if set, ok := ld.links[key]; ok {
 			for l := range set {

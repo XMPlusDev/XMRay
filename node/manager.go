@@ -10,12 +10,11 @@ import (
 
 	"github.com/sagernet/sing-shadowsocks/shadowaead_2022"
 	C "github.com/sagernet/sing/common"
+	"github.com/xtls/xray-core/app/proxyman/inbound"
+	"github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/inbound"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/routing"
 	"github.com/xtls/xray-core/infra/conf"
 
 	"github.com/xmplusdev/xmray/api"
@@ -35,8 +34,8 @@ type relayRuleSet struct {
 
 type Manager struct {
 	server     *core.Instance
-	ibm        inbound.Manager
-	obm        outbound.Manager
+	ibm        *inbound.Manager
+	obm        *outbound.Manager
 	router     *router.Router
 	dispatcher *dispatcher.LimitingDispatcher
 	client     api.API
@@ -54,9 +53,9 @@ type Manager struct {
 func NewManager(server *core.Instance, d *dispatcher.LimitingDispatcher, client api.API) *Manager {
 	return &Manager{
 		server:     server,
-		ibm:        server.GetFeature(inbound.ManagerType()).(inbound.Manager),
-		obm:        server.GetFeature(outbound.ManagerType()).(outbound.Manager),
-		router:     server.GetFeature(routing.RouterType()).(*router.Router),
+		ibm:        server.Inbound,
+		obm:        server.Outbound,
+		router:     server.Router,
 		dispatcher: d,
 		client:     client,
 		blockTags: make(map[string][]string),
@@ -341,27 +340,12 @@ func (m *Manager) removeOutbound(tag string) error {
 }
 
 func (m *Manager) addInbound(config *core.InboundHandlerConfig) error {
-	rawHandler, err := core.CreateObject(m.server, config)
-	if err != nil {
-		return err
-	}
-	handler, ok := rawHandler.(inbound.Handler)
-	if !ok {
-		return fmt.Errorf("not an InboundHandler")
-	}
-	return m.ibm.AddHandler(context.Background(), handler)
+	// the handler is given the instance's dispatcher, which is the limiting one
+	return core.AddInboundHandler(m.server, config)
 }
 
 func (m *Manager) addOutbound(config *core.OutboundHandlerConfig) error {
-	rawHandler, err := core.CreateObject(m.server, config)
-	if err != nil {
-		return err
-	}
-	handler, ok := rawHandler.(outbound.Handler)
-	if !ok {
-		return fmt.Errorf("not an OutboundHandler")
-	}
-	return m.obm.AddHandler(context.Background(), handler)
+	return core.AddOutboundHandler(m.server, config)
 }
 
 func (m *Manager) addRouterRule(config *router.Config, shouldAppend bool) error {

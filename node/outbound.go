@@ -36,7 +36,7 @@ func OutboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.
 	proxySetting := &conf.FreedomConfig{DomainStrategy: domainStrategy}
 	for _, fr := range nodeInfo.FinalRules {
 		if rule := buildFinalRule(fr); rule != nil {
-			proxySetting.FinalRules = append(proxySetting.FinalRules, rule)
+			proxySetting.Firewall = append(proxySetting.Firewall, rule)
 		}
 	}
 
@@ -58,14 +58,16 @@ func OutboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.
 
 func BlackholeOutboundBuilder(tag string) (*core.OutboundHandlerConfig, error) {
 	outboundDetourConfig := &conf.OutboundDetourConfig{}
-	outboundDetourConfig.Protocol = "blackhole"
+	// Xray is replacing "blackhole" with a freedom outbound whose firewall blocks everything.
+	outboundDetourConfig.Protocol = "freedom"
 	outboundDetourConfig.Tag = fmt.Sprintf("%s_blackhole", tag)
-	
-	rc := &conf.ResponseConfig{
-		Type: "http",
-	}
-	
-	blackholeSetting := &conf.BlackholeConfig{Response: rc}
+
+	// answered with HTTP 403 and closed at once: without "delay" Xray holds the connection 30-90s
+	blackholeSetting := &conf.FreedomConfig{Firewall: []*conf.FreedomFirewallConfig{{
+		Action: "block",
+		Reply:  &conf.FreedomReplyConfig{Type: "http"},
+		Delay:  &conf.Int32Range{},
+	}}}
 	settingBytes, err := json.Marshal(blackholeSetting)
 	if err != nil {
 		return nil, fmt.Errorf("marshal blackhole config failed: %s", err)
@@ -88,63 +90,45 @@ func OutboundRelayBuilder(nodeInfo *api.RelayNodeInfo, tag string, subscription 
 	var proxySetting any
 
 	switch nodeInfo.NodeType {
+	// Xray takes one server, written flat in "settings" (the nested "vnext" / "servers" forms are gone).
 	case "vless":
 		outboundDetourConfig.Protocol = "vless"
-		vUser, err := vlessUser(tag, nodeInfo, subscription)
-		if err != nil {
-			return nil, fmt.Errorf("marshal vless user config failed: %s", err)
-		}
-		proxySetting = struct {
-			Vnext []*conf.VLessOutboundVnext `json:"vnext"`
-		}{
-			Vnext: []*conf.VLessOutboundVnext{{
-				Address: &conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
-				Port:    uint16(nodeInfo.Port),
-				Users:   []json.RawMessage{vUser},
-			}},
+		proxySetting = relayServer{
+			Address:    nodeInfo.Address,
+			Port:       uint16(nodeInfo.Port),
+			Email:      fmt.Sprintf("%s_%s", tag, subscription.Email),
+			ID:         subscription.Passwd,
+			Flow:       nodeInfo.Flow,
+			Encryption: nodeInfo.Encryption,
 		}
 
 	case "vmess":
 		outboundDetourConfig.Protocol = "vmess"
-		userVmess, err := vmessUser(tag, subscription)
-		if err != nil {
-			return nil, fmt.Errorf("marshal vmess user config failed: %s", err)
-		}
-		proxySetting = struct {
-			Receivers []*conf.VMessOutboundTarget `json:"vnext"`
-		}{
-			Receivers: []*conf.VMessOutboundTarget{{
-				Address: &conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
-				Port:    uint16(nodeInfo.Port),
-				Users:   []json.RawMessage{userVmess},
-			}},
+		proxySetting = relayServer{
+			Address:  nodeInfo.Address,
+			Port:     uint16(nodeInfo.Port),
+			Email:    fmt.Sprintf("%s_%s", tag, subscription.Email),
+			ID:       subscription.Passwd,
+			Security: "auto",
 		}
 
 	case "trojan":
 		outboundDetourConfig.Protocol = "trojan"
-		proxySetting = struct {
-			Servers []*conf.TrojanServerTarget `json:"servers"`
-		}{
-			Servers: []*conf.TrojanServerTarget{{
-				Address:  &conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
-				Port:     uint16(nodeInfo.Port),
-				Password: subscription.Passwd,
-				Email:    fmt.Sprintf("%s_%s", tag, subscription.Email),
-			}},
+		proxySetting = relayServer{
+			Address:  nodeInfo.Address,
+			Port:     uint16(nodeInfo.Port),
+			Email:    fmt.Sprintf("%s_%s", tag, subscription.Email),
+			Password: subscription.Passwd,
 		}
 
 	case "shadowsocks":
 		outboundDetourConfig.Protocol = "shadowsocks"
-		proxySetting = struct {
-			Servers []*conf.ShadowsocksServerTarget `json:"servers"`
-		}{
-			Servers: []*conf.ShadowsocksServerTarget{{
-				Address:  &conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
-				Port:     uint16(nodeInfo.Port),
-				Password: Passwd,
-				Email:    fmt.Sprintf("%s_%s", tag, subscription.Email),
-				Cipher:   nodeInfo.Cipher,
-			}},
+		proxySetting = relayServer{
+			Address:  nodeInfo.Address,
+			Port:     uint16(nodeInfo.Port),
+			Email:    fmt.Sprintf("%s_%s", tag, subscription.Email),
+			Password: Passwd,
+			Method:   nodeInfo.Cipher,
 		}
 
 	case "hysteria", "hysteria2":
@@ -153,7 +137,7 @@ func OutboundRelayBuilder(nodeInfo *api.RelayNodeInfo, tag string, subscription 
 			*conf.HysteriaClientConfig
 		}{
 			&conf.HysteriaClientConfig{
-				Address: &conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
+				Address: conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
 				Port:    uint16(nodeInfo.Port),
 				Version: nodeInfo.HysteriaSettings.Version,
 			},
@@ -165,7 +149,7 @@ func OutboundRelayBuilder(nodeInfo *api.RelayNodeInfo, tag string, subscription 
 			*conf.MasqueClientConfig
 		}{
 			&conf.MasqueClientConfig{
-				Address: &conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
+				Address: conf.Address{Address: net.ParseAddress(nodeInfo.Address)},
 				Port:    uint16(nodeInfo.Port),
 				RemoteDNS: nodeInfo.MasqueSettings.RemoteDNS,
 			},
@@ -388,11 +372,25 @@ func OutboundRelayBuilder(nodeInfo *api.RelayNodeInfo, tag string, subscription 
 	return outboundDetourConfig.Build()
 }
 
-func buildFinalRule(fr api.FinalRuleSettings) *conf.FreedomFinalRuleConfig {
+// relayServer is the "settings" of a relay outbound.
+type relayServer struct {
+	Address    string `json:"address"`
+	Port       uint16 `json:"port"`
+	Email      string `json:"email,omitempty"`
+	ID         string `json:"id,omitempty"`
+	Flow       string `json:"flow,omitempty"`
+	Encryption string `json:"encryption,omitempty"`
+	Security   string `json:"security,omitempty"`
+	Password   string `json:"password,omitempty"`
+	Method     string `json:"method,omitempty"`
+}
+
+// buildFinalRule turns one of the panel's final rules into a freedom firewall rule.
+func buildFinalRule(fr api.FinalRuleSettings) *conf.FreedomFirewallConfig {
 	if fr.Action == "" {
 		return nil
 	}
-	rule := &conf.FreedomFinalRuleConfig{Action: fr.Action}
+	rule := &conf.FreedomFirewallConfig{Action: fr.Action}
 
 	if fr.Network != "" {
 		nl := conf.NetworkList{}
@@ -417,7 +415,8 @@ func buildFinalRule(fr api.FinalRuleSettings) *conf.FreedomFinalRuleConfig {
 		rule.IP = &sl
 	}
 
-	if fr.BlockDelay != "" {
+	// Xray refuses a delay on a rule that does not block
+	if fr.BlockDelay != "" && strings.EqualFold(fr.Action, "block") {
 		from, to, err := conf.ParseRangeString(fr.BlockDelay)
 		if err == nil {
 			r := conf.Int32Range{}
@@ -428,50 +427,10 @@ func buildFinalRule(fr api.FinalRuleSettings) *conf.FreedomFinalRuleConfig {
 			} else {
 				r.From, r.To = r.Left, r.Right
 			}
-			rule.BlockDelay = &r
+			rule.Delay = &r
 		}
 	}
 
 	return rule
 }
 
-func vmessUser(tag string, subscription *api.SubscriptionInfo) (json.RawMessage, error) {
-	if subscription == nil {
-		return nil, fmt.Errorf("subscription is nil")
-	}
-	account := struct {
-		Level    int    `json:"level"`
-		Email    string `json:"email"`
-		ID       string `json:"id"`
-		Security string `json:"security"`
-	}{
-		Level:    0,
-		Email:    fmt.Sprintf("%s_%s", tag, subscription.Email),
-		ID:       subscription.Passwd,
-		Security: "auto",
-	}
-	return json.Marshal(&account)
-}
-
-func vlessUser(tag string, nodeInfo *api.RelayNodeInfo, subscription *api.SubscriptionInfo) (json.RawMessage, error) {
-	if nodeInfo == nil {
-		return nil, fmt.Errorf("nodeInfo is nil")
-	}
-	if subscription == nil {
-		return nil, fmt.Errorf("subscription is nil")
-	}
-	account := struct {
-		Level      int    `json:"level"`
-		Email      string `json:"email"`
-		Id         string `json:"id"`
-		Flow       string `json:"flow"`
-		Encryption string `json:"encryption"`
-	}{
-		Level:      0,
-		Email:      fmt.Sprintf("%s_%s", tag, subscription.Email),
-		Id:         subscription.Passwd,
-		Flow:       nodeInfo.Flow,
-		Encryption: nodeInfo.Encryption,
-	}
-	return json.Marshal(&account)
-}

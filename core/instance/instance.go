@@ -20,6 +20,7 @@ import (
 	"github.com/xmplusdev/xmray/controller"
 	limitDispatcher "github.com/xmplusdev/xmray/core/dispatcher"
 	"github.com/xmplusdev/xmray/limiter"
+	"github.com/xmplusdev/xmray/node"
 	"github.com/xmplusdev/xmray/helper/scheduler"
 	_ "github.com/xmplusdev/xmray/core/distro/all"
 )
@@ -133,7 +134,18 @@ func (i *Instance) loadCore(instanceConfig *Config) (*core.Instance, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to read Custom Outbound config file at: %s", ic.OutboundConfig.Path)
 		}
-		if err = json.Unmarshal(data, &coreCustomOutboundConfig); err != nil {
+		// a file written the old way is brought up to date before Xray reads it
+		var written []map[string]any
+		if err = json.Unmarshal(data, &written); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal Custom Outbound config: %s", ic.OutboundConfig.Path)
+		}
+		for _, outbound := range written {
+			node.ModernizeOutbound(outbound)
+		}
+		if data, err = json.Marshal(written); err == nil {
+			err = json.Unmarshal(data, &coreCustomOutboundConfig)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("failed to unmarshal Custom Outbound config: %s", ic.OutboundConfig.Path)
 		}
 	}
