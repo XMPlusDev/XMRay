@@ -432,6 +432,24 @@ func admit(inboundInfo *InboundInfo, email string, uid int, ip string, ipLimit i
 	return live.connect(key, tag, email, ip, uid, ipLimit)
 }
 
+// Watch returns the function a connection calls whenever bytes move on it, after it
+// was admitted by GetLimiter, or nil when its address is not tracked (the limit is off,
+// or the address is ignored). The address counts as online only while its connections
+// move traffic: see presence.go. A non-nil error from the function means the address
+// went idle, lost its place to another, and must not carry traffic again.
+func (l *Limiter) Watch(tag, email, ip string) func() error {
+	value, ok := l.InboundInfo.Load(tag)
+	if !ok {
+		return nil
+	}
+	inboundInfo := value.(*InboundInfo)
+	live := inboundInfo.GlobalIPLimit.live
+	if live == nil {
+		return nil
+	}
+	return live.watch(ipKey(strings.TrimPrefix(email, inboundInfo.Tag+"_")), tag, ip)
+}
+
 func determineRate(nodeLimit, subscriptionLimit uint64) uint64 {
 	switch {
 	case nodeLimit == 0 && subscriptionLimit == 0:

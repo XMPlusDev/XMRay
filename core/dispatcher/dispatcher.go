@@ -179,6 +179,23 @@ type sessionContext struct {
 	bucket    *rate.Limiter
 	hasBucket bool
 	link      *buf.Link
+	// touch notes traffic on the connection for the online address list; nil when the
+	// address is not tracked
+	touch func() error
+}
+
+// watchLink makes the link tell the presence tracker whenever bytes move on it. Its reader
+// keeps a timeout read when it had one, as the rate limiter's does.
+func (ld *LimitingDispatcher) watchLink(sc *sessionContext) {
+	if sc.touch == nil {
+		return
+	}
+	sc.link.Writer = ld.limiter.ActivityWriter(sc.link.Writer, sc.touch)
+	if tr, ok := sc.link.Reader.(buf.TimeoutReader); ok {
+		sc.link.Reader = ld.limiter.ActivityTimeoutReader(tr, sc.touch)
+	} else {
+		sc.link.Reader = ld.limiter.ActivityReader(sc.link.Reader, sc.touch)
+	}
 }
 
 func (ld *LimitingDispatcher) trackConn(key string, conn netModule.Conn) func() {
@@ -296,6 +313,7 @@ func (ld *LimitingDispatcher) resolveSession(ctx context.Context, link *buf.Link
 		bucket:    bucket,
 		hasBucket: isSpeedLimited && bucket != nil,
 		link:      link,
+		touch:     ld.limiter.Watch(info.tag, info.email, info.ip),
 	}, nil
 }
 
@@ -313,6 +331,7 @@ func (ld *LimitingDispatcher) getLink(ctx context.Context, link *buf.Link) error
 			link.Reader = ld.limiter.RateReader(ctx, link.Reader, sc.bucket)
 		}
 	}
+	ld.watchLink(sc)
 	return nil
 }
 
@@ -329,6 +348,7 @@ func (ld *LimitingDispatcher) wrapLink(ctx context.Context, link *buf.Link) (*bu
 		link.Writer = ld.limiter.RateWriter(ctx, link.Writer, sc.bucket)
 		link.Reader = ld.limiter.RateTimeoutReader(ctx, twr, sc.bucket)
 	}
+	ld.watchLink(sc)
 
 	return link, nil
 }

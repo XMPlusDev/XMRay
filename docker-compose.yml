@@ -1,0 +1,16 @@
+# XMRay in Docker.
+#
+# The whole config folder is mounted, not single files: certificates, the ACME account and
+# self-signed certificates are written beside config.yml, and would otherwise stay in the
+# container and be lost with it.
+#
+# Before the first start, put config.yml, dns.json and route.json (from the "files" folder)
+# in /etc/XMRay on the server.
+services:
+  xmray:
+    image: ghcr.io/xmplusdev/xmray:latest
+    container_name: xmray
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /etc/XMRay:/etc/XMRay

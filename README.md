@@ -1052,6 +1052,24 @@ The tag is taken from the **Tag** field. A rule that uses it, as the node receiv
 
 # XMRay Commands Reference
 
+## Docker
+
+Put `config.yml`, `dns.json` and `route.json` (from `files/`) in `/etc/XMRay` on the server, then start with
+the provided [`docker-compose.yml`](docker-compose.yml):
+
+```bash
+docker compose up -d
+```
+
+Or with `docker run`:
+
+```bash
+docker run -d --name xmray --restart unless-stopped --network host -v /etc/XMRay:/etc/XMRay ghcr.io/xmplusdev/xmray:latest
+```
+
+Mount the **folder**, not only `config.yml`: certificates are saved in `/etc/XMRay/cert`, and self-signed
+ones beside the config. Without the folder mounted they stay inside the container and are lost with it.
+
 ## Basic Operations
 
 | Command | Description |
