@@ -1710,8 +1710,8 @@ github.com/xdg-go/stringprep v1.0.2/go.mod h1:8F9zXuvzgwmyT5DUm4GUfZGDdT3W+LCvS6
 github.com/xiang90/probing v0.0.0-20190116061207-43a291ad63a2/go.mod h1:UETIi67q53MR2AWcXfiuqkDkRtnGDLqkBTpCHuJHxtU=
 github.com/xtls/reality v0.0.0-20261108101329-4bb46b2afd8b h1:fAn11r21QiUY2oAGwENWb5ummjhWwMcs2WzkbjDMh+k=
 github.com/xtls/reality v0.0.0-20261108101329-4bb46b2afd8b/go.mod h1:ptlSkJ8k/7IDauNH0SA96JPOo+nYGLTv2Y3UMpwvAsY=
-github.com/xtls/xray-core v1.260327.1-0.20261216235140-882272144349 h1:vjzjvNTuoBUX1le/yCkieW3qERqDGtHe9kdkd5wX9jI=
-github.com/xtls/xray-core v1.260327.1-0.20261216235140-882272144349/go.mod h1:eZ2uu/a1fSDwEXNRyRxbAdFWr1x/ddpd1BrdbJg3+Vk=
+github.com/xtls/xray-core v1.260327.1-0.20261221215914-f964526e3d8c h1:UTCANAPKSiGXbCDqzLQEL3i7Rw2GyzIAwfCoDToJ9r4=
+github.com/xtls/xray-core v1.260327.1-0.20261221215914-f964526e3d8c/go.mod h1:eZ2uu/a1fSDwEXNRyRxbAdFWr1x/ddpd1BrdbJg3+Vk=
 github.com/yandex-cloud/go-genproto v0.139.0 h1:iX8zDdEPNnpWPGVU3laKhDS+0J6JHppIpycgh5Z+0rM=
 github.com/yandex-cloud/go-genproto v0.139.0/go.mod h1:0LDD/IZLIUIV4iPH+YcF+jysO3jkSvADFGm4dCAuwQo=
 github.com/yandex-cloud/go-sdk/services/dns v0.0.112 h1:oMfQWYMhU8Lpim0WvQVyBDQV6MCVJvPKj8IoYmSoBUI=

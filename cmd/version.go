@@ -6,7 +6,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = `XMRay v2612180`
+var version = `XMRay v2612220`
 
 func init() {
 	rootCmd.AddCommand(&cobra.Command{
