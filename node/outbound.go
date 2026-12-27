@@ -34,8 +34,8 @@ func OutboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.
 	}
 
 	proxySetting := &conf.FreedomConfig{DomainStrategy: domainStrategy}
-	for _, fr := range nodeInfo.FinalRules {
-		if rule := buildFinalRule(fr); rule != nil {
+	for _, fr := range nodeInfo.FirewallRules {
+		if rule := buildFirewallRule(fr); rule != nil {
 			proxySetting.Firewall = append(proxySetting.Firewall, rule)
 		}
 	}
@@ -386,7 +386,7 @@ type relayServer struct {
 }
 
 // buildFinalRule turns one of the panel's final rules into a freedom firewall rule.
-func buildFinalRule(fr api.FinalRuleSettings) *conf.FreedomFirewallConfig {
+func buildFirewallRule(fr api.FirewallRuleSettings) *conf.FreedomFirewallConfig {
 	if fr.Action == "" {
 		return nil
 	}
@@ -416,8 +416,8 @@ func buildFinalRule(fr api.FinalRuleSettings) *conf.FreedomFirewallConfig {
 	}
 
 	// Xray refuses a delay on a rule that does not block
-	if fr.BlockDelay != "" && strings.EqualFold(fr.Action, "block") {
-		from, to, err := conf.ParseRangeString(fr.BlockDelay)
+	if fr.Delay != "" && strings.EqualFold(fr.Action, "block") {
+		from, to, err := conf.ParseRangeString(fr.Delay)
 		if err == nil {
 			r := conf.Int32Range{}
 			r.Left = int32(from)
@@ -430,6 +430,8 @@ func buildFinalRule(fr api.FinalRuleSettings) *conf.FreedomFirewallConfig {
 			rule.Delay = &r
 		}
 	}
+	
+	rule.LogLevel = "none"
 
 	return rule
 }

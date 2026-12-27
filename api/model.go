@@ -237,12 +237,12 @@ type XmuxConfig struct {
 	HKeepAlivePeriod int64
 }
 
-type FinalRuleSettings struct {
+type FirewallRuleSettings struct {
 	Action     string
 	Network    string
 	Port       string
 	IP         []string
-	BlockDelay string
+	Delay      string
 }
 
 type RawSettings struct {
@@ -334,7 +334,7 @@ type NodeInfo struct {
 	MaskSettings     *MaskSettings
 	HysteriaSettings *HysteriaSettings
 	MasqueSettings   *MasqueSettings
-	FinalRules       []FinalRuleSettings
+	FirewallRules    []FirewallRuleSettings
 	FallbackConfigs  []FallbackConfig
 }
 
@@ -363,7 +363,7 @@ type RelayNodeInfo struct {
 	MaskSettings     *MaskSettings
 	HysteriaSettings *HysteriaSettings
 	MasqueSettings   *MasqueSettings
-	FinalRules       []FinalRuleSettings
+	FirewallRules    []FirewallRuleSettings
 }
 
 type SubscriptionInfo struct {

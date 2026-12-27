@@ -178,7 +178,7 @@ func (c *Client) NodeResponse(s *serverConfig) (*NodeInfo, error) {
 	}
 
 	if err := parseSecuritySettings(securityData, &nodeInfo.SecurityType, &nodeInfo.TlsSettings,
-		&nodeInfo.RealitySettings, &nodeInfo.FinalRules); err != nil {
+		&nodeInfo.RealitySettings, &nodeInfo.FirewallRules); err != nil {
 		return nil, err
 	}
 
@@ -588,7 +588,7 @@ func parseSecuritySettings(
 	securityType *string,
 	tlsSettings **TlsSettings,
 	realitySettings **RealitySettings,
-	finalRules *[]FinalRuleSettings,
+	firewallRules *[]FirewallRuleSettings,
 ) error {
 	*securityType = "none"
 
@@ -720,7 +720,7 @@ func parseSecuritySettings(
 		*realitySettings = reality
 	}
 
-	*finalRules = parseFinalRules(securityData)
+	*firewallRules = parseFirewallRules(securityData)
 	return nil
 }
 
@@ -779,17 +779,17 @@ func parseRelaySecuritySettings(securityData *simplejson.Json, nodeInfo *RelayNo
 		nodeInfo.RealitySettings = reality
 	}
 
-	nodeInfo.FinalRules = parseFinalRules(securityData)
+	nodeInfo.FirewallRules = parseFirewallRules(securityData)
 }
 
-func parseFinalRules(securityData *simplejson.Json) []FinalRuleSettings {
-	var rules []FinalRuleSettings
-	if finalRulesData, ok := securityData.CheckGet("finalRules"); ok {
-		arr, err := finalRulesData.Array()
+func parseFirewallRules(securityData *simplejson.Json) []FirewallRuleSettings {
+	var rules []FirewallRuleSettings
+	if firewallRulesData, ok := securityData.CheckGet("firewall"); ok {
+		arr, err := firewallRulesData.Array()
 		if err == nil {
 			for i := range arr {
-				rule := finalRulesData.GetIndex(i)
-				fr := FinalRuleSettings{}
+				rule := firewallRulesData.GetIndex(i)
+				fr := FirewallRuleSettings{}
 				if v, err := rule.Get("action").String(); err == nil {
 					fr.Action = v
 				}
@@ -802,8 +802,8 @@ func parseFinalRules(securityData *simplejson.Json) []FinalRuleSettings {
 				if v, err := rule.Get("ip").StringArray(); err == nil {
 					fr.IP = v
 				}
-				if v, err := rule.Get("blockDelay").String(); err == nil {
-					fr.BlockDelay = v
+				if v, err := rule.Get("delay").String(); err == nil {
+					fr.Delay = v
 				}
 				rules = append(rules, fr)
 			}

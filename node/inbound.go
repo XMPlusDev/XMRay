@@ -213,20 +213,17 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string, pusher f
 			xhttpSettings.UplinkDataPlacement = x.UplinkDataPlacement
 			xhttpSettings.UplinkDataKey = x.UplinkDataKey
 
-			if x.SessionIDLength != "" {
-				sessionIDLength, err := parseInt32Range(x.SessionIDLength, 0, 0)
-				if err != nil {
-					return nil, fmt.Errorf("SessionIDLength: %w", err)
-				}
-				xhttpSettings.SessionIDLength = sessionIDLength
+			sessionIDLength, err := parseInt32Range(x.SessionIDLength, 0, 0)
+			if err != nil {
+				return nil, fmt.Errorf("SessionIDLength: %w", err)
 			}
-			if x.UplinkChunkSize != "" {
-				uplinkChunkSize, err := parseInt32Range(x.UplinkChunkSize, 0, 0)
-				if err != nil {
-					return nil, fmt.Errorf("UplinkChunkSize: %w", err)
-				}
-				xhttpSettings.UplinkChunkSize = uplinkChunkSize
+			xhttpSettings.SessionIDLength = sessionIDLength
+			
+			uplinkChunkSize, err := parseInt32Range(x.UplinkChunkSize, 0, 0)
+			if err != nil {
+				return nil, fmt.Errorf("UplinkChunkSize: %w", err)
 			}
+			xhttpSettings.UplinkChunkSize = uplinkChunkSize
 		}
 		maxConcurrency, err := parseInt32Range(x.Xmux.MaxConcurrency, 0, 0)
 		if err != nil {
